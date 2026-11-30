@@ -35,9 +35,10 @@ sealed interface ExportResult {
 /**
  * Crops and shrinks one picture into a *new* JPEG under
  * `Pictures/Lichtkasten`. The original is never touched. Of the original's
- * metadata only the capture time is carried over (so the copy sorts next to
- * its source); location, camera, serial numbers and everything else stay
- * behind.
+ * metadata the capture time and its subseconds are carried over, so the
+ * copy sorts next to its source. The timezone offset is not: it is a coarse
+ * location. Location, camera, serial numbers and everything else stay
+ * behind. The Software tag names this app.
  *
  * A JPEG cropped at its original size is not decoded at all: the Rust core
  * copies the DCT blocks of the region (jpegtran-style), so the pixels stay
@@ -56,7 +57,7 @@ object ImageExport {
     /** Whether [export] at original size would copy JPEG blocks instead of re-encoding. */
     fun isLosslessCandidate(item: MediaItem, targetEdge: Int): Boolean =
         targetEdge == 0 && !item.isVideo && !item.needsRust &&
-            (item.mimeType == "image/jpeg" || MediaKinds.extensionOf(item.displayName) in setOf("jpg", "jpeg"))
+            MediaKinds.isJpeg(item.mimeType, item.displayName)
 
     suspend fun export(context: Context, item: MediaItem, crop: CropRect, targetEdge: Int): ExportResult =
         withContext(Dispatchers.IO) {
@@ -275,8 +276,9 @@ object ImageExport {
     }
 
     /**
-     * Capture time from the source, the orientation the pixels need (1 after
-     * a decode, the source's tag after a lossless copy), nothing else.
+     * Capture time from the source, its subseconds, and the orientation the
+     * pixels need (1 after a decode, the source's tag after a lossless copy).
+     * No timezone offset.
      */
     private fun writeExif(context: Context, item: MediaItem, uri: Uri, orientationTag: Int) {
         val captured = captureTime(context, item)
@@ -285,10 +287,9 @@ object ImageExport {
                 val exif = ExifInterface(pfd.fileDescriptor)
                 exif.setAttribute(ExifInterface.TAG_ORIENTATION, orientationTag.toString())
                 exif.setAttribute(ExifInterface.TAG_SOFTWARE, "Lichtkasten")
-                captured?.let { (date, offset, subsec) ->
+                captured?.let { (date, subsec) ->
                     exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, date)
                     exif.setAttribute(ExifInterface.TAG_DATETIME, date)
-                    offset?.let { exif.setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, it) }
                     subsec?.let { exif.setAttribute(ExifInterface.TAG_SUBSEC_TIME_ORIGINAL, it) }
                 }
                 exif.saveAttributes()
@@ -299,7 +300,7 @@ object ImageExport {
         }
     }
 
-    private data class Captured(val dateTime: String, val offset: String?, val subsec: String?)
+    private data class Captured(val dateTime: String, val subsec: String?)
 
     private fun captureTime(context: Context, item: MediaItem): Captured? {
         if (item.needsRust) {
@@ -316,7 +317,7 @@ object ImageExport {
                 return fromMillis(item.sortMillis)
             }
             val original = meta.exif.firstOrNull { it.key == "DateTimeOriginal" }?.value
-            if (original != null && EXIF_DATE.matches(original)) return Captured(original, null, null)
+            if (original != null && EXIF_DATE.matches(original)) return Captured(original, null)
             return meta.captured?.let { fromMillis(it.toLong() * 1000) } ?: fromMillis(item.sortMillis)
         }
         return try {
@@ -325,11 +326,7 @@ object ImageExport {
                 val date = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
                     ?.takeIf { EXIF_DATE.matches(it) }
                 if (date != null) {
-                    Captured(
-                        date,
-                        exif.getAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL),
-                        exif.getAttribute(ExifInterface.TAG_SUBSEC_TIME_ORIGINAL),
-                    )
+                    Captured(date, exif.getAttribute(ExifInterface.TAG_SUBSEC_TIME_ORIGINAL))
                 } else {
                     fromMillis(item.sortMillis)
                 }
@@ -344,7 +341,7 @@ object ImageExport {
     private fun fromMillis(millis: Long): Captured? {
         if (millis <= 0) return null
         val local = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
-        return Captured(EXIF_FORMAT.format(local), null, null)
+        return Captured(EXIF_FORMAT.format(local), null)
     }
 
     private val EXIF_DATE = Regex("""\d{4}:\d{2}:\d{2} \d{2}:\d{2}:\d{2}""")

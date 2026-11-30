@@ -5,10 +5,18 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -25,6 +33,7 @@ import ch.bojovic.lichtkasten.MediaAccess
 import ch.bojovic.lichtkasten.R
 import ch.bojovic.lichtkasten.media.MediaItem
 import ch.bojovic.lichtkasten.media.Sections
+import ch.bojovic.lichtkasten.media.StrippedShare
 import ch.bojovic.lichtkasten.media.ThumbCache
 import coil3.SingletonImageLoader
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +81,7 @@ fun App(
     }
 
     var shareCandidates by remember { mutableStateOf<List<MediaItem>?>(null) }
+    var stripping by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
     var cropFor by remember { mutableStateOf<MediaItem?>(null) }
 
@@ -142,23 +152,71 @@ fun App(
         }
     }
 
+    // Consumes back while a strip is running, so it does not also leave selection.
+    BackHandler(enabled = shareCandidates != null && stripping) {}
+
     shareCandidates?.let { items ->
         AlertDialog(
-            onDismissRequest = { shareCandidates = null },
+            onDismissRequest = { if (!stripping) shareCandidates = null },
+            properties = DialogProperties(
+                dismissOnBackPress = !stripping,
+                dismissOnClickOutside = !stripping,
+            ),
             title = {
                 Text(
                     if (items.size == 1) stringResource(R.string.share_question_one)
                     else stringResource(R.string.share_question, items.size),
                 )
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    shareCandidates = null
-                    MediaActions.share(context, items)
-                }) { Text(stringResource(R.string.share_confirm)) }
+            text = {
+                Column {
+                    Text(stringResource(R.string.share_stripped_hint))
+                    if (stripping) {
+                        CircularProgressIndicator(Modifier.padding(top = 16.dp).align(Alignment.CenterHorizontally))
+                    }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { shareCandidates = null }) { Text(stringResource(R.string.cancel)) }
+            confirmButton = {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    TextButton(
+                        enabled = !stripping,
+                        onClick = {
+                            stripping = true
+                            scope.launch {
+                                val uris = try {
+                                    StrippedShare.prepare(context, items)
+                                } finally {
+                                    stripping = false
+                                }
+                                shareCandidates = null
+                                val omitted = items.size - uris.size
+                                if (uris.isEmpty()) {
+                                    snackbar.showSnackbar(context.getString(R.string.share_stripped_none))
+                                } else {
+                                    val title = if (omitted == 0) {
+                                        context.getString(R.string.share)
+                                    } else if (omitted == 1) {
+                                        context.getString(R.string.share_stripped_omitted_one)
+                                    } else {
+                                        context.getString(R.string.share_stripped_omitted, omitted)
+                                    }
+                                    MediaActions.shareUris(context, uris, "image/jpeg", title)
+                                }
+                            }
+                        },
+                    ) { Text(stringResource(R.string.share_stripped)) }
+                    TextButton(
+                        enabled = !stripping,
+                        onClick = {
+                            shareCandidates = null
+                            MediaActions.share(context, items)
+                        },
+                    ) { Text(stringResource(R.string.share_original)) }
+                    TextButton(
+                        enabled = !stripping,
+                        onClick = { shareCandidates = null },
+                    ) { Text(stringResource(R.string.cancel)) }
+                }
             },
         )
     }

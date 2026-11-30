@@ -31,8 +31,11 @@ which also provides the Rust core this app uses for TIFF, RAW and metadata.
   decoded once, at the output size, and written as JPEG quality 92, so even
   a 50 MP source needs no more memory than the picture you keep.
 - **Select** (or long-press) for multi-select; **All** / **None**; share and
-  permanently delete the selection. Sharing asks "Share N files?" first;
-  deleting goes through the system's own confirmation. There is no trash.
+  permanently delete the selection. Sharing asks first. *Without metadata*
+  sends a JPEG copy that keeps the pixels and the orientation tag and drops
+  everything else; a file that cannot be stripped that way is left out, not
+  sent as the original. *Original* sends the files unchanged. Deleting goes
+  through the system's own confirmation. There is no trash.
 - **Info** shows file facts from MediaStore plus EXIF, IPTC and XMP read by
   the Rust core.
 - TIFF (8/16-bit, LZW, Deflate) decodes through the Rust core. RAW files
@@ -52,7 +55,10 @@ which also provides the Rust core this app uses for TIFF, RAW and metadata.
   through the system delete dialog. *Crop & resize* creates new files in the
   app's own folder `Pictures/Lichtkasten` (MediaStore insert, which needs no
   extra permission) and copies nothing from the original but its capture
-  time: no location, no camera model, no serial numbers, no thumbnails.
+  time and its subseconds: no timezone offset, no location, no camera model,
+  no serial numbers, no thumbnails. A share *without metadata* keeps only
+  the orientation tag. Its copy sits in the app cache under a random name
+  until the next share, or for a day.
 - Backup is off. The only stored state is the grid size (SharedPreferences)
   and an app-private cache of thumbnails for every photo and video
   (`cacheDir/thumbs`, one 1024 px JPEG each, decoded by the app itself;

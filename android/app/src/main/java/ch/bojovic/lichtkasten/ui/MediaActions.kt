@@ -19,17 +19,26 @@ object MediaActions {
 
     fun share(context: Context, items: List<MediaItem>) {
         if (items.isEmpty()) return
-        val uris = ArrayList<Uri>(items.map { it.uri })
-        val type = commonType(items)
+        shareUris(context, items.map { it.uri }, commonType(items))
+    }
+
+    /** [uris] are already the bytes to send (originals, or stripped copies). */
+    fun shareUris(
+        context: Context,
+        uris: List<Uri>,
+        mimeType: String,
+        title: String = context.getString(R.string.share),
+    ) {
+        if (uris.isEmpty()) return
         val intent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).apply {
                 putExtra(Intent.EXTRA_STREAM, uris[0])
-                this.type = type
+                this.type = mimeType
             }
         } else {
             Intent(Intent.ACTION_SEND_MULTIPLE).apply {
-                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-                this.type = type
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
+                this.type = mimeType
             }
         }
         // ClipData is what the system reads when granting read access to
@@ -37,7 +46,7 @@ object MediaActions {
         // grant on every API level.
         intent.clipData = clipOf(uris)
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        val chooser = Intent.createChooser(intent, context.getString(R.string.share))
+        val chooser = Intent.createChooser(intent, title)
         chooser.clipData = intent.clipData
         chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         try {

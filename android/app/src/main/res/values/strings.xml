@@ -32,7 +32,12 @@
     <!-- Dialogs -->
     <string name="share_question">Share %1$d files?</string>
     <string name="share_question_one">Share this file?</string>
-    <string name="share_confirm">Share</string>
+    <string name="share_stripped">Without metadata</string>
+    <string name="share_original">Original</string>
+    <string name="share_stripped_hint">Only JPEG files whose metadata can be removed are sent. Everything else stays here.</string>
+    <string name="share_stripped_none">Metadata could not be removed.</string>
+    <string name="share_stripped_omitted_one">One file left out.</string>
+    <string name="share_stripped_omitted">%1$d files left out.</string>
     <string name="cancel">Cancel</string>
     <string name="delete_failed">Could not delete</string>
     <string name="delete_done">%1$d deleted</string>

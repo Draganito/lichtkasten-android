@@ -29,7 +29,12 @@
 
     <string name="share_question">%1$d Dateien teilen?</string>
     <string name="share_question_one">Diese Datei teilen?</string>
-    <string name="share_confirm">Teilen</string>
+    <string name="share_stripped">Ohne Metadaten</string>
+    <string name="share_original">Original</string>
+    <string name="share_stripped_hint">Mitgehen nur JPEG, bei denen sich die Metadaten entfernen lassen. Alles andere bleibt hier.</string>
+    <string name="share_stripped_none">Metadaten ließen sich nicht entfernen.</string>
+    <string name="share_stripped_omitted_one">Eine Datei ausgelassen.</string>
+    <string name="share_stripped_omitted">%1$d Dateien ausgelassen.</string>
     <string name="cancel">Abbrechen</string>
     <string name="delete_failed">Löschen nicht möglich</string>
     <string name="delete_done">%1$d gelöscht</string>

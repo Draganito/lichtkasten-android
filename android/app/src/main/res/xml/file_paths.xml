@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Randomly named JPEG copies for "share without metadata". -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

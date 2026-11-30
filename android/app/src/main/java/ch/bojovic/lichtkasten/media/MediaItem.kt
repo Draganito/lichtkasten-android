@@ -47,6 +47,9 @@ object MediaKinds {
 
     fun extensionOf(name: String): String = name.substringAfterLast('.', "").lowercase()
 
+    fun isJpeg(mime: String, name: String): Boolean =
+        mime.equals("image/jpeg", ignoreCase = true) || extensionOf(name) in setOf("jpg", "jpeg")
+
     fun isTiff(mime: String, name: String): Boolean =
         mime == "image/tiff" || mime == "image/x-tiff" || extensionOf(name) in setOf("tif", "tiff")
 

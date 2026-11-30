@@ -5,6 +5,7 @@ import android.os.StrictMode
 import ch.bojovic.lichtkasten.core.initLogging
 import ch.bojovic.lichtkasten.media.RustFetcher
 import ch.bojovic.lichtkasten.media.RustKeyer
+import ch.bojovic.lichtkasten.media.StrippedShare
 import ch.bojovic.lichtkasten.media.ThumbCache
 import ch.bojovic.lichtkasten.media.ThumbFetcher
 import ch.bojovic.lichtkasten.media.ThumbKeyer
@@ -43,7 +44,10 @@ class LichtkastenApp : Application(), SingletonImageLoader.Factory {
             )
             initLogging()
         }
-        appScope.launch { ThumbCache.trim(this@LichtkastenApp) }
+        appScope.launch {
+            ThumbCache.trim(this@LichtkastenApp)
+            StrippedShare.trimOld(this@LichtkastenApp)
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
