@@ -50,12 +50,18 @@ class ThumbFetcher(private val request: ThumbRequest, private val context: Conte
             return@withContext fromFile(cached)
         }
         val bitmap = ThumbCache.slots.withPermit { decode() } ?: return@withContext null
-        val stored = ThumbCache.store(cached, bitmap)
-        if (stored && request.displayEdge < request.sourceEdge) {
-            bitmap.recycle()
-            fromFile(cached)
-        } else {
-            ImageFetchResult(image = bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
+        when (ThumbCache.store(cached, bitmap)) {
+            StoreResult.Rejected -> {
+                bitmap.recycle()
+                null
+            }
+            StoreResult.Stored -> if (request.displayEdge < request.sourceEdge) {
+                bitmap.recycle()
+                fromFile(cached)
+            } else {
+                ImageFetchResult(image = bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
+            }
+            StoreResult.Failed -> ImageFetchResult(image = bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
         }
     }
 

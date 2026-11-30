@@ -16,6 +16,13 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
 
+sealed interface LibraryLoad {
+    /** The provider answered. [items] may be empty: that is a real empty library. */
+    data class Ready(val items: List<MediaItem>) : LibraryLoad
+    /** The provider did not answer. The previous listing stays. */
+    data object Failed : LibraryLoad
+}
+
 /**
  * One stream over every image and video MediaStore knows on the external
  * volume: DCIM, Pictures, Download, an SD card, wherever. Newest first.
@@ -55,10 +62,12 @@ class MediaStoreRepository(private val resolver: ContentResolver) {
     }.conflate()
 
     /**
-     * Full scan. Never throws: a revoked permission or a flaky provider
-     * yields an empty list and a log line, not a crash.
+     * Full scan. Never throws. A cursor with no rows is an empty library
+     * ([LibraryLoad.Ready]). A null cursor or an exception is [LibraryLoad.Failed]:
+     * the caller keeps the previous listing, including when the provider dies
+     * after a few rows. Those rows are not a new membership.
      */
-    suspend fun loadAll(): List<MediaItem> = withContext(Dispatchers.IO) {
+    suspend fun loadAll(): LibraryLoad = withContext(Dispatchers.IO) {
         val items = ArrayList<MediaItem>(1024)
         val selection = "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?)"
         val args = arrayOf(
@@ -67,23 +76,27 @@ class MediaStoreRepository(private val resolver: ContentResolver) {
         )
         val order = "${MediaStore.Files.FileColumns.DATE_TAKEN} DESC, ${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC"
         try {
-            resolver.query(collection, projection, selection, args, order)?.use { c ->
+            val cursor = resolver.query(collection, projection, selection, args, order)
+                ?: return@withContext LibraryLoad.Failed
+            cursor.use { c ->
                 while (c.moveToNext()) {
                     readRow(c)?.let(items::add)
                 }
             }
         } catch (e: SecurityException) {
             Logs.w("MediaStore query refused", e)
+            return@withContext LibraryLoad.Failed
         } catch (e: IllegalArgumentException) {
             Logs.w("MediaStore query failed", e)
+            return@withContext LibraryLoad.Failed
         } catch (e: RuntimeException) {
-            // Provider crashed or died mid-cursor. Keep what we have.
             Logs.w("MediaStore query aborted", e)
+            return@withContext LibraryLoad.Failed
         }
         // Rows without DATE_TAKEN sort by the SQL order above only within
         // their column; one merged order by sortMillis is what the grid wants.
         items.sortByDescending { it.sortMillis }
-        items
+        LibraryLoad.Ready(items)
     }
 
     private fun readRow(c: Cursor): MediaItem? {

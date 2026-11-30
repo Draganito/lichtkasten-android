@@ -4,10 +4,13 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import ch.bojovic.lichtkasten.media.LibraryLoad
 import ch.bojovic.lichtkasten.media.MediaItem
 import ch.bojovic.lichtkasten.media.MediaStoreRepository
 import ch.bojovic.lichtkasten.media.Sections
+import ch.bojovic.lichtkasten.media.ThumbCache
 import ch.bojovic.lichtkasten.ui.SelectionState
+import coil3.SingletonImageLoader
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +54,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     val state: StateFlow<LibraryState> = _state.asStateFlow()
 
     private var observeJob: Job? = null
+    private var reloadJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -75,6 +79,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         if (access == MediaAccess.Denied || access == MediaAccess.Unknown) {
             observeJob?.cancel()
             observeJob = null
+            reloadJob?.cancel()
+            reloadJob = null
+            // Unknown is the state before the first check. Wiping there would
+            // drop the cache on every cold start, before we know the answer.
+            if (access == MediaAccess.Denied) {
+                ThumbCache.wipe(getApplication())
+                clearImageMemory()
+            }
             _state.update {
                 it.copy(items = emptyList(), sections = Sections.EMPTY, selection = SelectionState(), viewerIndex = null)
             }
@@ -91,27 +103,54 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun reload() {
-        viewModelScope.launch {
+        val generation = ThumbCache.beginLoad()
+        reloadJob?.cancel()
+        reloadJob = viewModelScope.launch {
             _state.update { it.copy(loading = it.items.isEmpty()) }
-            val items = repo.loadAll()
-            val sections = withContext(Dispatchers.Default) { Sections.build(items) }
-            _state.update { s ->
-                val ids = items.mapTo(HashSet()) { it.id }
-                val viewer = s.viewerIndex?.let { idx ->
-                    // Keep the viewer on the same picture when the list shifts.
-                    val current = s.items.getOrNull(idx)
-                    current?.let { c -> items.indexOfFirst { it.id == c.id }.takeIf { it >= 0 } }
-                        ?: idx.coerceIn(0, (items.size - 1).coerceAtLeast(0)).takeIf { items.isNotEmpty() }
+            val loaded = repo.loadAll()
+            if (!shouldApplyLoad(generation, ThumbCache.generation(), _state.value.access)) return@launch
+            when (loaded) {
+                LibraryLoad.Failed -> _state.update { s ->
+                    if (s.access == MediaAccess.Denied || s.access == MediaAccess.Unknown) s
+                    else s.copy(loading = false)
                 }
-                s.copy(
-                    loading = false,
-                    items = items,
-                    sections = sections,
-                    selection = s.selection.retain(ids),
-                    viewerIndex = viewer,
-                )
+                is LibraryLoad.Ready -> {
+                    val sections = withContext(Dispatchers.Default) { Sections.build(loaded.items) }
+                    if (!shouldApplyLoad(generation, ThumbCache.generation(), _state.value.access)) return@launch
+                    _state.update { s ->
+                        if (!shouldApplyLoad(generation, ThumbCache.generation(), s.access)) s
+                        else {
+                            val ids = loaded.items.mapTo(HashSet()) { it.id }
+                            val viewer = s.viewerIndex?.let { idx ->
+                                // Keep the viewer on the same picture when the list shifts.
+                                val current = s.items.getOrNull(idx)
+                                current?.let { c -> loaded.items.indexOfFirst { it.id == c.id }.takeIf { it >= 0 } }
+                                    ?: idx.coerceIn(0, (loaded.items.size - 1).coerceAtLeast(0)).takeIf { loaded.items.isNotEmpty() }
+                            }
+                            s.copy(
+                                loading = false,
+                                items = loaded.items,
+                                sections = sections,
+                                selection = s.selection.retain(ids),
+                                viewerIndex = viewer,
+                            )
+                        }
+                    }
+                    if (!shouldApplyLoad(generation, ThumbCache.generation(), _state.value.access)) return@launch
+                    val removed = withContext(Dispatchers.IO) {
+                        ThumbCache.retain(getApplication(), loaded.items, generation) {
+                            val access = _state.value.access
+                            access == MediaAccess.Full || access == MediaAccess.Partial
+                        }
+                    }
+                    if (removed > 0) clearImageMemory()
+                }
             }
         }
+    }
+
+    private fun clearImageMemory() {
+        SingletonImageLoader.get(getApplication()).memoryCache?.clear()
     }
 
     // ------------------------------------------------------------ grid size
@@ -152,3 +191,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         const val KEY_CELL = "cell_dp"
     }
 }
+
+/** A listing may replace the grid only while that load is still the newest and access remains. */
+internal fun shouldApplyLoad(generation: Int, current: Int, access: MediaAccess): Boolean =
+    generation == current && (access == MediaAccess.Full || access == MediaAccess.Partial)

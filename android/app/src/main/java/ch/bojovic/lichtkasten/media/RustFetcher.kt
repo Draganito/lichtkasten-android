@@ -63,14 +63,20 @@ class RustFetcher(
             return@withContext fromFile(cached)
         }
         val bitmap = decodeThroughRust() ?: return@withContext null
-        val stored = ThumbCache.store(cached, bitmap)
-        if (stored && request.displayEdge < request.sourceEdge) {
+        when (ThumbCache.store(cached, bitmap)) {
+            StoreResult.Rejected -> {
+                bitmap.recycle()
+                null
+            }
             // Let Coil's decoder sample the JPEG down to the cell; the full
             // 1024 px bitmap would be four times the memory of a 512 px cell.
-            bitmap.recycle()
-            fromFile(cached)
-        } else {
-            ImageFetchResult(image = bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
+            StoreResult.Stored -> if (request.displayEdge < request.sourceEdge) {
+                bitmap.recycle()
+                fromFile(cached)
+            } else {
+                ImageFetchResult(image = bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
+            }
+            StoreResult.Failed -> ImageFetchResult(image = bitmap.asImage(), isSampled = true, dataSource = DataSource.DISK)
         }
     }
 
